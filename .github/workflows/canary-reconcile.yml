@@ -66,6 +66,16 @@ concurrency:
 
 jobs:
   reconcile:
+    # Check events only matter when they come from a branch the reconciler can integrate
+    # (feat/ or fix/ PR heads). Checks finishing on canary (its own rebuild), main, release-please
+    # or bot branches are skipped: no runner, not billed. push and workflow_dispatch always run.
+    # 2026-12-08: every check_suite/status completion on any branch used to start a runner.
+    if: >-
+      (github.event_name != 'check_suite' && github.event_name != 'status') ||
+      startsWith(github.event.check_suite.head_branch, 'feat/') ||
+      startsWith(github.event.check_suite.head_branch, 'fix/') ||
+      startsWith(github.event.branches[0].name, 'feat/') ||
+      startsWith(github.event.branches[0].name, 'fix/')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (full history, start from main)
