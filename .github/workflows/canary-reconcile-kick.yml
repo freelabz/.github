@@ -11,12 +11,24 @@ name: canary-reconcile-kick
 
 on:
   workflow_call:
+    inputs:
+      require_label:
+        description: Label that opts a PR into canary. Events on PRs without it are skipped.
+        type: string
+        default: allow-canary
 
 permissions:
   actions: write
 
 jobs:
   kick:
+    # Skip (no runner, not billed) unless the PR carries the opt-in label, or this event adds or
+    # removes it. A PR without the label is never on canary, so its events can't change canary.
+    # 2026-12-08: every event of every PR used to start a runner (one billed minute each, about
+    # 450 runs a week across the repos).
+    if: >-
+      contains(github.event.pull_request.labels.*.name, inputs.require_label) ||
+      github.event.label.name == inputs.require_label
     runs-on: ubuntu-latest
     steps:
       - name: Dispatch canary-reconcile

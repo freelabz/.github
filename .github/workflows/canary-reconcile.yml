@@ -29,6 +29,8 @@ on:
           If set, a PR is integrated onto canary ONLY when it carries this label (opt-IN).
           For busy repos (e.g. the PUBLIC core) where "non-draft + green" would auto-deploy far
           too many PRs. Empty (default) = any eligible non-draft PR integrates (draft is the gate).
+          Keep it equal to canary-reconcile-kick's require_label (default allow-canary): kick
+          skips PR events on PRs without that label.
         required: false
         type: string
         default: ''
@@ -58,14 +60,25 @@ permissions:
   statuses: read
   issues: write
 
-# Serialize: every run fully recomputes canary from scratch, so we just need them not to
-# race on the push. A burst of events collapses into sequential no-op-or-update runs.
-concurrency:
-  group: canary-reconcile-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   reconcile:
+    # Check events only matter when they come from a branch the reconciler can integrate
+    # (feat/ or fix/ PR heads). Checks finishing on canary (its own rebuild), main, release-please
+    # or bot branches are skipped: no runner, not billed. push and workflow_dispatch always run.
+    # 2026-12-08: every check_suite/status completion on any branch used to start a runner.
+    if: >-
+      (github.event_name != 'check_suite' && github.event_name != 'status') ||
+      startsWith(github.event.check_suite.head_branch, 'feat/') ||
+      startsWith(github.event.check_suite.head_branch, 'fix/') ||
+      contains(join(github.event.branches.*.name, ' '), 'feat/') ||
+      contains(join(github.event.branches.*.name, ' '), 'fix/')
+    # Serialize: every run fully recomputes canary from scratch, so we just need them not to
+    # race on the push. A burst of events collapses into sequential no-op-or-update runs.
+    # Job-level (not workflow-level) so a run skipped by the `if:` above never joins the group:
+    # a queued run cancels the pending one, and a skipped run must not cancel a real reconcile.
+    concurrency:
+      group: canary-reconcile-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (full history, start from main)
